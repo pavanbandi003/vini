@@ -1,0 +1,34 @@
+{
+  "expo": {
+    "name": "VINI",
+    "slug": "vini-news",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.example.vini.news"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#101410",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "com.pav.vini.news"
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "scheme": "vini",
+    "backgroundColor": "#101410",
+    "extra": {
+      "eas": {
+        "projectId": "5d4e4452-aceb-4967-8b62-0d161d52e880"
+      }
+    }
+  }
+}
