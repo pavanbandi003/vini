@@ -1,0 +1,14 @@
+services:
+  vini-api:
+    build:
+      context: .
+      dockerfile: server-java/Dockerfile
+    ports:
+      - "8787:8787"
+    environment:
+      HOST: 0.0.0.0
+      PORT: 8787
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:8081,http://localhost:8082,http://localhost:8083}
+    restart: unless-stopped

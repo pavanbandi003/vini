@@ -39,18 +39,48 @@ The ZIP includes `dist/`, a prebuilt preview of this same app. With Python 3 ins
 - Device text-to-speech with stop controls.
 - Native sharing and background-source links.
 - Ask VINI modal with clearly labeled, prewritten sample explanations.
-- Optional real AI answers through the included Node backend.
+- Optional real AI answers through the Node.js backend or Java Spring Boot backend.
 - iOS/Android configuration and EAS build profiles.
+
+## Java backend
+
+The Java API implements the same `/health` and `/ask` endpoints as the original Node.js API. Both use the shared `src/stories.json`; choose either backend by pointing `EXPO_PUBLIC_API_URL` to its address. Java 21 and Maven are required.
+
+Run the Java API locally from the project folder:
+
+```sh
+mvn -f server-java/pom.xml spring-boot:run
+```
+
+By default, it listens on `http://localhost:8787` and returns a clear `503` for free-form AI questions until `OPENAI_API_KEY` and `OPENAI_MODEL` are configured. Built-in sample explanations do not require these variables. To connect a physical phone, set `HOST=0.0.0.0` and point `EXPO_PUBLIC_API_URL` at your computer's LAN address, then restart Expo.
+
+The original Node.js API remains available with `npm run api`.
+
+### Docker
+
+Build and run the Java backend:
+
+```sh
+docker compose up --build
+```
+
+The API is available at `http://localhost:8787`. Optional `OPENAI_API_KEY` and `OPENAI_MODEL` values can be supplied through your shell environment or an untracked `.env` file. Never commit API keys.
+
+### Local Kubernetes
+
+The manifests in `k8s/` create a single API pod and an internal ClusterIP service. Build and load the image into your local cluster first (for example, `kind load docker-image vini-api:local` or `minikube image load vini-api:local`), then apply the manifests:
+
+```sh
+docker build -f server-java/Dockerfile -t vini-api:local .
+kubectl apply -f k8s/vini-api.yaml
+kubectl port-forward service/vini-api 8787:8787
+```
+
+Keep the port-forward running. The API is then reachable from the development computer at `http://localhost:8787`. A phone needs a reachable computer/cluster address and matching `EXPO_PUBLIC_API_URL`. For AI, create a Kubernetes Secret named `vini-api-secrets` with the `OPENAI_API_KEY` key and set `OPENAI_MODEL` in the `vini-api-config` ConfigMap. Do not put credentials directly in the YAML.
 
 ## Connect real AI (optional)
 
-The default demo needs no key. To enable free-form AI questions:
-
-1. Copy `.env.example` to `.env`.
-2. Set `OPENAI_API_KEY` and `OPENAI_MODEL` on your computer/server. Choose a model available to your account that supports the Responses API. Provider usage may incur charges.
-3. Set `EXPO_PUBLIC_API_URL` to the API address reachable by your device. For local web use `http://localhost:8787`; a physical phone needs your computer's LAN address. For a trusted LAN device test, set `HOST=0.0.0.0`; default binding is loopback.
-4. Run `npm run api` in one terminal and `npm start` in another. Restart Expo after changing the public URL.
-5. Open a story, tap **Ask VINI**, enter a question, and send.
+For any backend, set `OPENAI_API_KEY` and `OPENAI_MODEL` on the server. Choose a model available to your account that supports the Responses API; provider usage may incur charges. Set `EXPO_PUBLIC_API_URL` to the API address reachable by your device (for a local web session, `http://localhost:8787`). Open a story, tap **Ask VINI**, enter a question, and send.
 
 The server sends only the selected sample text and question to OpenAI. It does not browse, retrieve fresh reports, or verify current facts. It returns the background reference alongside its answer. Built-in explanation buttons remain prewritten even when live AI is connected. A device may require an HTTPS backend for network policy compatibility.
 
@@ -81,6 +111,8 @@ To launch, add licensed/authorized news ingestion, dated article-level citations
 ```sh
 npm run typecheck
 npm run export
+mvn -f server-java/pom.xml test
+docker compose config
 ```
 
 Export generates JavaScript bundles/assets, not signed app binaries. See `VALIDATION.md` for checks performed in this workspace and device-testing limitations.
@@ -91,6 +123,8 @@ Export generates JavaScript bundles/assets, not signed app binaries. See `VALIDA
 - `src/stories.json`: shared illustrative story collection.
 - `src/model.ts`: category/city/search selection logic.
 - `server/index.mjs`: optional server-side AI gateway.
+- `server-java/`: Java Spring Boot API and Docker image.
+- `docker-compose.yml`, `k8s/`: local container and Kubernetes deployment setup.
 - `app.json`, `eas.json`: platform and build configuration.
 
 ## Updating from the original prototype
