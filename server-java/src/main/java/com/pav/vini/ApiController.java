@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.context.request.ServletWebRequest;
@@ -20,11 +21,18 @@ import java.util.Map;
 public class ApiController {
     private final StoryCatalog stories;
     private final OpenAiClient openAiClient;
+    private final NewsApiClient newsApiClient;
     private final AskRateLimiter rateLimiter;
 
-    public ApiController(StoryCatalog stories, OpenAiClient openAiClient, AskRateLimiter rateLimiter) {
+    public ApiController(
+            StoryCatalog stories,
+            OpenAiClient openAiClient,
+            NewsApiClient newsApiClient,
+            AskRateLimiter rateLimiter
+    ) {
         this.stories = stories;
         this.openAiClient = openAiClient;
+        this.newsApiClient = newsApiClient;
         this.rateLimiter = rateLimiter;
     }
 
@@ -33,8 +41,34 @@ public class ApiController {
         return Map.of(
                 "ok", true,
                 "aiConfigured", openAiClient.isConfigured(),
+                "newsConfigured", newsApiClient.isConfigured(),
                 "mode", "sample-stories"
         );
+    }
+
+    @GetMapping("/news")
+    public ResponseEntity<Map<String, Object>> news(
+            @RequestParam(defaultValue = "general") String category
+    ) {
+        if (!newsApiClient.isSupportedCategory(category)) {
+            return error(HttpStatus.BAD_REQUEST, "Choose a supported news category.");
+        }
+        if (!newsApiClient.isConfigured()) {
+            return error(HttpStatus.SERVICE_UNAVAILABLE, "Configure NEWSAPI_API_KEY on the server to enable live headlines.");
+        }
+
+        try {
+            return ResponseEntity.ok(Map.of("articles", newsApiClient.headlines(category)));
+        } catch (NewsApiClient.NewsProviderRateLimitException exception) {
+            return error(HttpStatus.TOO_MANY_REQUESTS, "The news provider request limit has been reached.");
+        } catch (NewsApiClient.NewsProviderAuthenticationException exception) {
+            return error(HttpStatus.BAD_GATEWAY, "NewsAPI rejected the backend key. Check NEWSAPI_API_KEY.");
+        } catch (IOException exception) {
+            return error(HttpStatus.BAD_GATEWAY, "The news provider is unavailable.");
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            return error(HttpStatus.BAD_GATEWAY, "Unable to retrieve live headlines.");
+        }
     }
 
     @PostMapping("/ask")

@@ -40,11 +40,33 @@ The ZIP includes `dist/`, a prebuilt preview of this same app. With Python 3 ins
 - Native sharing and background-source links.
 - Ask VINI modal with clearly labeled, prewritten sample explanations.
 - Optional real AI answers through the Node.js backend or Java Spring Boot backend.
+- Live US headlines from NewsAPI.org through the backend (after setting a server-only API key).
+- Supabase email/password accounts with email verification, password recovery, and Google/Apple sign-in (after provider setup).
 - iOS/Android configuration and EAS build profiles.
+
+## Configure sign-in and account storage
+
+VINI uses **Supabase Auth** for email/password accounts and OAuth. Supabase stores account identities in its managed `auth.users` schema and securely hashes passwords; the app never saves or reads a user's raw password. The client uses only the project's public URL and publishable key. Never put a Supabase service-role/secret key in the app or in an `EXPO_PUBLIC_*` variable.
+
+1. Create a Supabase project.
+2. In **Project Settings → API**, copy the Project URL and publishable key. Copy `.env.example` to `.env` and set:
+
+   ```dotenv
+   EXPO_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
+   EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_YOUR_KEY
+   ```
+
+   Restart Expo after changing environment variables. For EAS cloud builds, add these same two public values to the EAS environment used by the build.
+3. In the Supabase SQL Editor, run [`supabase/migrations/202606280001_profiles.sql`](./supabase/migrations/202606280001_profiles.sql). It creates a minimal `public.profiles` table for display names, creates a profile for new accounts, and restricts profile reads/updates with row-level security. Authentication credentials remain in `auth.users`, not `public.profiles`.
+4. In **Authentication → Providers → Email**, enable email/password and require email confirmations. Configure SMTP for production so confirmation and recovery messages are deliverable.
+5. In **Authentication → URL Configuration**, add `vini://auth/callback` to the allowed redirect URLs. For Expo Go, also allow the exact `exp://.../--/auth/callback` URL generated for your current LAN or tunnel session; development URLs can change when the network/session changes. For web, allow the local Expo URL you use (for example `http://localhost:8081/auth/callback`) and your deployed app URL.
+6. To enable Google, configure the Google provider in Supabase with OAuth credentials from Google Cloud. Add Supabase's callback URL (`https://YOUR_PROJECT_REF.supabase.co/auth/v1/callback`) as an authorized redirect URI in Google Cloud. To enable Apple, configure the Apple provider in Supabase using the identifiers and signing credentials required by Apple. Provider credentials belong in the provider dashboards, never in this repository. OAuth buttons will return a clear error until the provider is enabled.
+
+Email sign-up sends a confirmation link; the user must verify before signing in. Password reset links return to the app and open the new-password form. Accounts and OAuth identities are managed by Supabase; VINI's existing bookmarks and city preference remain local to each device. The included Java backend does not store or authenticate these accounts.
 
 ## Java backend
 
-The Java API implements the same `/health` and `/ask` endpoints as the original Node.js API. Both use the shared `src/stories.json`; choose either backend by pointing `EXPO_PUBLIC_API_URL` to its address. Java 21 and Maven are required.
+The Java API implements the same `/health`, `/ask`, and `/news` endpoints as the original Node.js API. Both use the shared `src/stories.json`; choose either backend by pointing `EXPO_PUBLIC_API_URL` to its address. Java 21 and Maven are required.
 
 Run the Java API locally from the project folder:
 
@@ -85,6 +107,17 @@ For any backend, set `OPENAI_API_KEY` and `OPENAI_MODEL` on the server. Choose a
 The server sends only the selected sample text and question to OpenAI. It does not browse, retrieve fresh reports, or verify current facts. It returns the background reference alongside its answer. Built-in explanation buttons remain prewritten even when live AI is connected. A device may require an HTTPS backend for network policy compatibility.
 
 **The API is for development:** do not expose it publicly without authentication, per-user quotas, durable rate limiting, HTTPS, monitoring, and privacy controls. CORS and its in-memory IP limit are not authentication. Never place provider keys in `EXPO_PUBLIC_*` variables. `.env` is ignored by Git.
+
+## Connect live headlines (NewsAPI.org)
+
+VINI requests US top headlines from the existing backend's `/news` endpoint. The **For you**, Technology, Business, Science, Sports, and Culture tabs map to NewsAPI categories. Local remains an illustrative sample because NewsAPI's country/category headlines do not provide city-level coverage. Publisher names are shown as attribution, and opening a story takes the reader to that publisher's article; NewsAPI does not provide the full article text.
+
+1. Rotate any NewsAPI key that has been pasted into a chat, source file, or other shared place. Create a replacement key in your NewsAPI account.
+2. Put the replacement in the **server-only** `NEWSAPI_API_KEY` entry in your ignored local `.env` file. Do not use an `EXPO_PUBLIC_` name, put it in app code, or commit it.
+3. Point `EXPO_PUBLIC_API_URL` at the backend reachable from the device (for example, `http://localhost:8787` for web on the same computer, or your computer's LAN address for a phone).
+4. Restart the backend and fully reload/restart Expo. The app will display fetched headlines when the provider is available, and will explicitly label illustrative samples if live news cannot be loaded.
+
+The backend caches each headline category for two minutes to reduce provider requests. The Developer plan is for development and testing only and cannot be used in production; check [NewsAPI pricing and plan terms](https://newsapi.org/pricing) before distributing the app or using it beyond development. For Docker Compose, Compose reads `NEWSAPI_API_KEY` from the host environment or the root `.env`; for Kubernetes, add it as a `NEWSAPI_API_KEY` key in the existing `vini-api-secrets` Secret. Never put the key directly in a ConfigMap or manifest.
 
 ## Build for devices
 

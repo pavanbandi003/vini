@@ -5,6 +5,9 @@ const port = Number(process.env.PORT || 8787);
 const host = process.env.HOST || '127.0.0.1';
 const origins = new Set((process.env.ALLOWED_ORIGINS || 'http://localhost:8081,http://localhost:8082,http://localhost:8083').split(','));
 const windows = new Map();
+const newsCache = new Map();
+const newsCategories = new Set(['general', 'business', 'entertainment', 'science', 'sports', 'technology']);
+const newsApiKey = process.env.NEWSAPI_API_KEY?.trim();
 const server = http.createServer(async (req, res) => {
  res.setHeader('Content-Type', 'application/json');
  res.setHeader('Cache-Control', 'no-store');
@@ -15,7 +18,40 @@ const server = http.createServer(async (req, res) => {
  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
  res.setHeader('Access-Control-Allow-Methods', 'POST, GET, OPTIONS');
  if(req.method==='OPTIONS') return send(204, {});
- if(req.url==='/health'&&req.method==='GET') return send(200,{ok:true,aiConfigured:!!(process.env.OPENAI_API_KEY&&process.env.OPENAI_MODEL),mode:'sample-stories'});
+ if(req.url==='/health'&&req.method==='GET') return send(200,{ok:true,aiConfigured:!!(process.env.OPENAI_API_KEY&&process.env.OPENAI_MODEL),newsConfigured:!!newsApiKey,mode:'sample-stories'});
+ if(req.method==='GET'&&req.url?.split('?')[0]==='/news'){
+  const url=new URL(req.url,'http://localhost');
+  const category=url.searchParams.get('category')||'general';
+  if(!newsCategories.has(category))return send(400,{error:'Choose a supported news category.'});
+  if(!newsApiKey)return send(503,{error:'Configure NEWSAPI_API_KEY on the server to enable live headlines.'});
+  const cached=newsCache.get(category);
+  if(cached&&Date.now()-cached.at<120000)return send(200,{articles:cached.articles});
+  try{
+   const upstream=await fetch(`https://newsapi.org/v2/top-headlines?country=us&category=${encodeURIComponent(category)}&pageSize=20`,{
+    headers:{'X-Api-Key':newsApiKey},
+    signal:AbortSignal.timeout(12000)
+   });
+   if(upstream.status===401||upstream.status===403)return send(502,{error:'NewsAPI rejected the backend key. Check NEWSAPI_API_KEY.'});
+   if(!upstream.ok)return send(upstream.status===429?429:502,{error:upstream.status===429?'The news provider request limit has been reached.':'The news provider is unavailable.'});
+   const data=await upstream.json();
+   if(data.status!=='ok'||!Array.isArray(data.articles))return send(502,{error:'The news provider returned an invalid response.'});
+   const articles=data.articles
+    .filter(article=>typeof article.title==='string'&&article.title!=='[Removed]'&&typeof article.url==='string'&&article.url.startsWith('https://'))
+    .map(article=>({
+     title:article.title,
+     description:typeof article.description==='string'?article.description:'',
+     url:article.url,
+     urlToImage:typeof article.urlToImage==='string'?article.urlToImage:null,
+     publishedAt:typeof article.publishedAt==='string'?article.publishedAt:'',
+     source:{name:typeof article.source?.name==='string'?article.source.name:'News source'}
+    }));
+   newsCache.set(category,{at:Date.now(),articles});
+   if(newsCache.size>newsCategories.size)for(const [key,value] of newsCache)if(Date.now()-value.at>=120000)newsCache.delete(key);
+   return send(200,{articles});
+  }catch{
+   return send(502,{error:'Unable to retrieve live headlines.'});
+  }
+ }
  if(req.url!=='/ask'||req.method!=='POST') return send(404,{error:'Not found'});
  if(!req.headers['content-type']?.startsWith('application/json')) return send(415,{error:'Use application/json'});
  const ip=req.socket.remoteAddress||'local'; const now=Date.now();

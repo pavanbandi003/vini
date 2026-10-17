@@ -23,7 +23,23 @@ class ApiControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.ok").value(true))
                 .andExpect(jsonPath("$.aiConfigured").value(false))
+                .andExpect(jsonPath("$.newsConfigured").value(false))
                 .andExpect(jsonPath("$.mode").value("sample-stories"));
+    }
+
+    @Test
+    void newsReportsMissingProviderConfiguration() throws Exception {
+        mockMvc.perform(get("/news"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.error").value(
+                        "Configure NEWSAPI_API_KEY on the server to enable live headlines."
+                ));
+    }
+
+    @Test
+    void newsRejectsUnsupportedCategories() throws Exception {
+        mockMvc.perform(get("/news").param("category", "local"))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

@@ -10,5 +10,6 @@ services:
       PORT: 8787
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_MODEL: ${OPENAI_MODEL:-}
+      NEWSAPI_API_KEY: ${NEWSAPI_API_KEY:-}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:8081,http://localhost:8082,http://localhost:8083}
     restart: unless-stopped

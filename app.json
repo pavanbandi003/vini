@@ -29,6 +29,16 @@
       "eas": {
         "projectId": "5d4e4452-aceb-4967-8b62-0d161d52e880"
       }
+    },
+    "plugins": [
+      "expo-web-browser",
+      "expo-font"
+    ],
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/5d4e4452-aceb-4967-8b62-0d161d52e880"
     }
   }
 }
