@@ -8,7 +8,7 @@ class SwipeGestureState {
 }
 
 /** A single mounted card: a completed swipe advances exactly one story. */
-export function SwipePager({items,index,onChange,height,children}:{items:Story[];index:number;onChange:(i:number)=>void;height:number;children:(story:Story)=>ReactNode}) {
+export function SwipePager({items,index,onChange,onReachEnd,height,children}:{items:Story[];index:number;onChange:(i:number)=>void;onReachEnd?:()=>void;height:number;children:(story:Story)=>ReactNode}) {
  const [offsetX]=useState(()=>new Animated.Value(0));
  const [offsetY]=useState(()=>new Animated.Value(0));
  const current=Math.max(0,Math.min(index,items.length-1));
@@ -37,7 +37,8 @@ export function SwipePager({items,index,onChange,height,children}:{items:Story[]
     const distance=horizontal?g.dx:g.dy;
     const direction=distance<0?1:-1;
     const next=current+direction;
-    if(Math.abs(distance)<65||next<0||next>=items.length){gesture.busy=true;reset();return;}
+    if(Math.abs(distance)<65||next<0){gesture.busy=true;reset();return;}
+    if(next>=items.length){onReachEnd?.();gesture.busy=true;reset();return;}
     gesture.busy=true;
     const outX=horizontal?-direction*height:0;
     const outY=horizontal?0:-direction*height;
@@ -58,7 +59,7 @@ export function SwipePager({items,index,onChange,height,children}:{items:Story[]
    onPanResponderTerminationRequest:()=>false,
    onPanResponderTerminate:()=>{gesture.busy=true;reset();}
   });
- },[current,height,items.length,onChange,offsetX,offsetY]);
+ },[current,height,items.length,onChange,onReachEnd,offsetX,offsetY]);
  return <View testID="swipe-deck" style={[{flex:1,overflow:'hidden'},Platform.OS==='web'?{touchAction:'none',userSelect:'none'} as any:{}]} {...pan.panHandlers}>
   <Animated.View style={{flex:1,transform:[{translateX:offsetX},{translateY:offsetY}]}}>{items[current]&&children(items[current])}</Animated.View>
  </View>;

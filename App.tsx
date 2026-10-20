@@ -26,6 +26,11 @@ type NewsApiArticle = {
  url?:string;
  source?:{name?:string|null}|null;
 };
+type NewsPageResponse = {
+ articles:NewsApiArticle[];
+ hasMore?:boolean;
+ warnings?:string[];
+};
 function newsApiCategory(category:string){return category==='For you'?'general':category==='Culture'?'entertainment':category.toLowerCase();}
 function toLiveStory(article:NewsApiArticle,category:string):Story{
  const section=category==='general'?'For you':category==='entertainment'?'Culture':category[0].toUpperCase()+category.slice(1);
@@ -61,37 +66,43 @@ function AppContent({onSignOut}:{onSignOut?:()=>void}){
  const [tab,setTab]=useState('Today'); const [category,setCategory]=useState('For you'); const [city,setCity]=useState('Chicago, IL'); const [saved,setSaved]=useState<string[]>([]); const [ready,setReady]=useState(false); const [notice,setNotice]=useState(''); const [query,setQuery]=useState(''); const [feedHeight,setFeedHeight]=useState(650); const [index,setIndex]=useState(0); const [detail,setDetail]=useState<Story|null>(null); const [sheet,setSheet]=useState<'city'|'about'|null>(null); const [aiStory,setAiStory]=useState<Story|null>(null); const [answer,setAnswer]=useState(''); const [question,setQuestion]=useState(''); const [busy,setBusy]=useState(false); const [speaking,setSpeaking]=useState<string|null>(null);
  const requestNumber=useRef(0); const api=process.env.EXPO_PUBLIC_API_URL;
  const [liveStories,setLiveStories]=useState<Story[]>([]);
- const [newsStatus,setNewsStatus]=useState<{category:string;state:'live'|'error';message?:string}|null>(null);
+ const [newsStatus,setNewsStatus]=useState<{category:string;state:'live'|'error';message?:string;page?:number;hasMore?:boolean;loadingMore?:boolean}|null>(null);
+ const newsGeneration=useRef(0);
+ const newsPageRequests=useRef(new Set<string>());
+ const newsRefreshAt=useRef(new Map<string,number>());
  useEffect(()=>{(async()=>{try {const v=await AsyncStorage.getItem('vini:v1');if(v){const p=JSON.parse(v);if(Array.isArray(p.saved))setSaved(p.saved.filter((id:unknown)=>typeof id==='string'&&stories.some(s=>s.id===id)));if(cities.includes(p.city))setCity(p.city);}}catch{setNotice('Your preferences could not be loaded.');}finally{setReady(true)}})();const sub=AppState.addEventListener('change',state=>{if(state!=='active'){Speech.stop();setSpeaking(null)}});return()=>{Speech.stop();sub.remove()};},[]);
  useEffect(()=>{if(ready)AsyncStorage.setItem('vini:v1',JSON.stringify({saved,city})).catch(()=>setNotice('Could not save preferences on this device.'));},[saved,city,ready]);
  useEffect(()=>{if(notice){const t=setTimeout(()=>setNotice(''),3500);return()=>clearTimeout(t)}},[notice]);
  useEffect(()=>{
   if(tab!=='Today'||category==='Local')return;
   let active=true;
+  const generation=++newsGeneration.current;
   const controller=new AbortController();
   const requestedCategory=newsApiCategory(category);
   const load=async()=>{
    try{
-    if(!api)throw new Error('Set EXPO_PUBLIC_API_URL and configure NEWSAPI_API_KEY on the backend.');
-    const response=await fetch(`${api.replace(/\/$/,'')}/news?category=${encodeURIComponent(requestedCategory)}`,{signal:controller.signal});
+    if(!api)throw new Error('Set EXPO_PUBLIC_API_URL and configure NEWSAPI_API_KEY or NEWSDATA_API_KEY on the backend.');
+    const response=await fetch(`${api.replace(/\/$/,'')}/news?category=${encodeURIComponent(requestedCategory)}&page=1`,{signal:controller.signal});
     const data:unknown=await response.json();
     if(!response.ok){
      const message=typeof data==='object'&&data!==null&&'error' in data&&typeof data.error==='string'?data.error:'The live news service is unavailable.';
      throw new Error(message);
     }
     if(typeof data!=='object'||data===null||!('articles' in data)||!Array.isArray(data.articles))throw new Error('The live news service returned an invalid response.');
-    const articles=data.articles.filter((item):item is NewsApiArticle=>typeof item==='object'&&item!==null&&typeof item.title==='string'&&typeof item.url==='string'&&/^https?:\/\//.test(item.url));
+    const newsPage=data as NewsPageResponse;
+    const articles=newsPage.articles.filter((item):item is NewsApiArticle=>typeof item==='object'&&item!==null&&typeof item.title==='string'&&typeof item.url==='string'&&/^https?:\/\//.test(item.url));
     const mapped=articles.filter(article=>article.title!.trim()&&article.title!=='[Removed]').map(article=>toLiveStory(article,requestedCategory));
-    if(!active)return;
-    setLiveStories(current=>[...mapped,...current.filter(story=>!mapped.some(item=>item.id===story.id))].slice(0,120));
-    setNewsStatus(mapped.length?{category,state:'live'}:{category,state:'error',message:'No live headlines were returned. Showing illustrative stories.'});
+    if(!active||generation!==newsGeneration.current)return;
+    setLiveStories(current=>[...current,...mapped.filter(item=>!current.some(story=>story.id===item.id))]);
+    const warning=newsPage.warnings?.filter(item=>typeof item==='string').join(' ')||undefined;
+    setNewsStatus(mapped.length?{category,state:'live',page:1,hasMore:newsPage.hasMore===true,message:warning}:{category,state:'error',message:warning||'No live headlines were returned. Showing illustrative stories.'});
    }catch(cause){
-    if(!active||controller.signal.aborted)return;
+    if(!active||controller.signal.aborted||generation!==newsGeneration.current)return;
     setNewsStatus({category,state:'error',message:cause instanceof Error?cause.message:'Unable to retrieve live headlines.'});
    }
   };
   void load();
-  return()=>{active=false;controller.abort();};
+  return()=>{active=false;controller.abort();newsGeneration.current++;};
  },[api,category,tab]);
  const currentNewsStatus=newsStatus?.category===category?newsStatus:null;
  const activeLiveStories=category==='For you'?liveStories.filter(story=>story.feedCategory==='general'):liveStories;
@@ -99,8 +110,63 @@ function AppContent({onSignOut}:{onSignOut?:()=>void}){
  const availableStories=[...stories,...liveStories];
  const feed=selectStories(category,tab==='Saved',saved,city,query,feedStories);
  const visibleIndex=Math.max(0,Math.min(index,feed.length-1));
+ const loadingMoreNews=tab==='Today'&&currentNewsStatus?.loadingMore===true;
+ const newsPageMessage=tab==='Today'?currentNewsStatus?.message:undefined;
  function resetFeedPosition(){Speech.stop();setSpeaking(null);setIndex(0);}
- function changeStory(next:number){Speech.stop();setSpeaking(null);setIndex(Math.max(0,Math.min(next,feed.length-1)));}
+ async function loadMoreNews(){
+  const status=newsStatus;
+  if(!api||tab!=='Today'||category==='Local'||status?.category!==category||status.state!=='live'||status.loadingMore)return;
+  const requestedCategory=newsApiCategory(category);
+  const refreshing=status.hasMore!==true;
+  const nextPage=refreshing?1:(status.page||1)+1;
+  const now=Date.now();
+  const lastRefresh=newsRefreshAt.current.get(requestedCategory)||0;
+  if(refreshing){
+   setIndex(0);
+   if(now-lastRefresh<120_000)return;
+   newsRefreshAt.current.set(requestedCategory,now);
+  }
+  const requestKey=`${requestedCategory}:${nextPage}`;
+  if(newsPageRequests.current.has(requestKey))return;
+  newsPageRequests.current.add(requestKey);
+  const generation=newsGeneration.current;
+  setNewsStatus({...status,loadingMore:true,message:undefined});
+  try{
+   const response=await fetch(`${api.replace(/\/$/,'')}/news?category=${encodeURIComponent(requestedCategory)}&page=${nextPage}`);
+   const data:unknown=await response.json();
+   if(!response.ok){
+    const message=typeof data==='object'&&data!==null&&'error' in data&&typeof data.error==='string'?data.error:'The live news service is unavailable.';
+    throw new Error(message);
+   }
+   if(typeof data!=='object'||data===null||!('articles' in data)||!Array.isArray(data.articles))throw new Error('The live news service returned an invalid response.');
+   if(generation!==newsGeneration.current)return;
+   const newsPage=data as NewsPageResponse;
+   const articles=newsPage.articles.filter((item):item is NewsApiArticle=>typeof item==='object'&&item!==null&&typeof item.title==='string'&&typeof item.url==='string'&&/^https?:\/\//.test(item.url));
+   const mapped=articles.filter(article=>article.title!.trim()&&article.title!=='[Removed]').map(article=>toLiveStory(article,requestedCategory));
+   setLiveStories(current=>[...current,...mapped.filter(item=>!current.some(story=>story.id===item.id))]);
+   const warning=newsPage.warnings?.filter(item=>typeof item==='string').join(' ')||undefined;
+   setNewsStatus({...status,page:nextPage,hasMore:newsPage.hasMore===true,loadingMore:false,message:warning});
+  }catch(cause){
+   if(generation===newsGeneration.current){
+    setNewsStatus({...status,loadingMore:false,message:cause instanceof Error?cause.message:'Unable to retrieve more headlines.'});
+    if(refreshing)setIndex(0);
+   }
+  }finally{
+   newsPageRequests.current.delete(requestKey);
+  }
+ }
+ function handleFeedEnd(){
+  if(tab==='Today'&&category!=='Local'&&currentNewsStatus?.state==='live'){
+   void loadMoreNews();
+  }else{
+   setIndex(0);
+  }
+ }
+ function changeStory(next:number){
+  Speech.stop();setSpeaking(null);
+  setIndex(Math.max(0,Math.min(next,feed.length-1)));
+  if(next>=feed.length-5)void loadMoreNews();
+ }
  function changeCategory(next:string){resetFeedPosition();setCategory(next);}
  function changeQuery(next:string){resetFeedPosition();setQuery(next);}
  function bookmark(story:Story){const exists=saved.includes(story.id);setSaved(v=>exists?v.filter(id=>id!==story.id):[...v,story.id]);setNotice(exists?'Removed from saved stories':'Saved for a quieter moment');}
@@ -138,7 +204,7 @@ function AppContent({onSignOut}:{onSignOut?:()=>void}){
    <View style={s.readerRow}>
     <View style={s.feed} onLayout={e=>setFeedHeight(e.nativeEvent.layout.height)}>
      {feed.length ? (
-      <SwipePager key={`${tab}-${category}-${city}-${feedHeight}`} items={feed} index={visibleIndex} onChange={changeStory} height={feedHeight}>
+      <SwipePager key={`${tab}-${category}-${city}-${feedHeight}`} items={feed} index={visibleIndex} onChange={changeStory} onReachEnd={handleFeedEnd} height={feedHeight}>
        {story=><View style={{height:feedHeight,paddingBottom:12}}>
         <View style={s.story}>
          <View style={{flex:1,overflow:'hidden'}}>
@@ -180,12 +246,7 @@ function AppContent({onSignOut}:{onSignOut?:()=>void}){
     </View>}
    </View>
    {feed.length>0&&<View style={s.footerHint}>
-    <Text style={s.small}>{String(Math.min(visibleIndex+1,feed.length)).padStart(2,'0')} / {String(feed.length).padStart(2,'0')}</Text>
-    <View style={s.inline}>
-     <Pressable accessibilityRole="button" accessibilityLabel="Previous story" disabled={visibleIndex===0} onPress={()=>changeStory(visibleIndex-1)} style={{padding:6,opacity:visibleIndex===0?.3:1}}><Glyph name="chevron-up" size={18}/></Pressable>
-     <Text style={s.small}>Swipe left/up for next, right/down for previous</Text>
-     <Pressable accessibilityRole="button" accessibilityLabel="Next story" disabled={visibleIndex>=feed.length-1} onPress={()=>changeStory(visibleIndex+1)} style={{padding:6,opacity:visibleIndex>=feed.length-1?.3:1}}><Glyph name="chevron-down" size={18}/></Pressable>
-    </View>
+    {loadingMoreNews?<View style={s.inline}><ActivityIndicator size="small" color={C.lime}/><Text style={s.small}>{currentNewsStatus?.hasMore===false?'Refreshing headlines…':'Loading more headlines…'}</Text></View>:<Text style={s.small}>{newsPageMessage||'Swipe left/up for next, right/down for previous'}</Text>}
    </View>}
   </>
  )}

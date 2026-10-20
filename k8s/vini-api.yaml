@@ -47,6 +47,12 @@ spec:
                   name: vini-api-secrets
                   key: NEWSAPI_API_KEY
                   optional: true
+            - name: NEWSDATA_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: vini-api-secrets
+                  key: NEWSDATA_API_KEY
+                  optional: true
           readinessProbe:
             httpGet:
               path: /health

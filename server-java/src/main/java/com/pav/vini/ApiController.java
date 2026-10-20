@@ -42,29 +42,42 @@ public class ApiController {
                 "ok", true,
                 "aiConfigured", openAiClient.isConfigured(),
                 "newsConfigured", newsApiClient.isConfigured(),
+                "newsApiConfigured", newsApiClient.isNewsApiConfigured(),
+                "newsDataConfigured", newsApiClient.isNewsDataConfigured(),
                 "mode", "sample-stories"
         );
     }
 
     @GetMapping("/news")
     public ResponseEntity<Map<String, Object>> news(
-            @RequestParam(defaultValue = "general") String category
+            @RequestParam(defaultValue = "general") String category,
+            @RequestParam(defaultValue = "1") int page
     ) {
         if (!newsApiClient.isSupportedCategory(category)) {
             return error(HttpStatus.BAD_REQUEST, "Choose a supported news category.");
         }
+        if (page < 1) {
+            return error(HttpStatus.BAD_REQUEST, "Page must be a positive integer.");
+        }
         if (!newsApiClient.isConfigured()) {
-            return error(HttpStatus.SERVICE_UNAVAILABLE, "Configure NEWSAPI_API_KEY on the server to enable live headlines.");
+            return error(HttpStatus.SERVICE_UNAVAILABLE,
+                    "Configure NEWSAPI_API_KEY or NEWSDATA_API_KEY on the server to enable live headlines.");
         }
 
         try {
-            return ResponseEntity.ok(Map.of("articles", newsApiClient.headlines(category)));
+            NewsApiClient.NewsPage newsPage = newsApiClient.headlines(category, page);
+            return ResponseEntity.ok(Map.of(
+                    "articles", newsPage.articles(),
+                    "page", newsPage.page(),
+                    "hasMore", newsPage.hasMore(),
+                    "warnings", newsPage.warnings()
+            ));
         } catch (NewsApiClient.NewsProviderRateLimitException exception) {
             return error(HttpStatus.TOO_MANY_REQUESTS, "The news provider request limit has been reached.");
         } catch (NewsApiClient.NewsProviderAuthenticationException exception) {
             return error(HttpStatus.BAD_GATEWAY, "NewsAPI rejected the backend key. Check NEWSAPI_API_KEY.");
         } catch (IOException exception) {
-            return error(HttpStatus.BAD_GATEWAY, "The news provider is unavailable.");
+            return error(HttpStatus.BAD_GATEWAY, "News providers are temporarily unavailable. Check the server keys and provider limits.");
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             return error(HttpStatus.BAD_GATEWAY, "Unable to retrieve live headlines.");

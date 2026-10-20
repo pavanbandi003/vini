@@ -40,7 +40,7 @@ The ZIP includes `dist/`, a prebuilt preview of this same app. With Python 3 ins
 - Native sharing and background-source links.
 - Ask VINI modal with clearly labeled, prewritten sample explanations.
 - Optional real AI answers through the Node.js backend or Java Spring Boot backend.
-- Live US headlines from NewsAPI.org through the backend (after setting a server-only API key).
+- Live US headlines from NewsAPI.org and NewsData.io through the backend (after setting server-only API keys).
 - Supabase email/password accounts with email verification, password recovery, and Google/Apple sign-in (after provider setup).
 - iOS/Android configuration and EAS build profiles.
 
@@ -108,16 +108,15 @@ The server sends only the selected sample text and question to OpenAI. It does n
 
 **The API is for development:** do not expose it publicly without authentication, per-user quotas, durable rate limiting, HTTPS, monitoring, and privacy controls. CORS and its in-memory IP limit are not authentication. Never place provider keys in `EXPO_PUBLIC_*` variables. `.env` is ignored by Git.
 
-## Connect live headlines (NewsAPI.org)
+## Connect live headlines
 
-VINI requests US top headlines from the existing backend's `/news` endpoint. The **For you**, Technology, Business, Science, Sports, and Culture tabs map to NewsAPI categories. Local remains an illustrative sample because NewsAPI's country/category headlines do not provide city-level coverage. Publisher names are shown as attribution, and opening a story takes the reader to that publisher's article; NewsAPI does not provide the full article text.
+VINI requests US top headlines from the backend's `/news` endpoint and merges NewsAPI.org and NewsData.io results when both providers are configured. Headlines are interleaved and deduplicated by article URL. The **For you**, Technology, Business, Science, Sports, and Culture tabs map to each provider's categories. Local remains an illustrative sample because the providers' country/category headlines do not provide city-level coverage. Publisher names are shown as attribution, and opening a story takes the reader to that publisher's article; these APIs provide headlines and summaries, not full article text.
 
-1. Rotate any NewsAPI key that has been pasted into a chat, source file, or other shared place. Create a replacement key in your NewsAPI account.
-2. Put the replacement in the **server-only** `NEWSAPI_API_KEY` entry in your ignored local `.env` file. Do not use an `EXPO_PUBLIC_` name, put it in app code, or commit it.
-3. Point `EXPO_PUBLIC_API_URL` at the backend reachable from the device (for example, `http://localhost:8787` for web on the same computer, or your computer's LAN address for a phone).
-4. Restart the backend and fully reload/restart Expo. The app will display fetched headlines when the provider is available, and will explicitly label illustrative samples if live news cannot be loaded.
+1. Put the NewsAPI.org key in the **server-only** `NEWSAPI_API_KEY` entry and the NewsData.io key in `NEWSDATA_API_KEY` in your ignored local `.env` file. Never use `EXPO_PUBLIC_` names, put keys in app code, or commit them. Rotate any key shared publicly or committed by mistake.
+2. Point `EXPO_PUBLIC_API_URL` at the backend reachable from the device (for example, `http://localhost:8787` for web on the same computer, or your computer's LAN address for a phone).
+3. Restart the backend and fully reload/restart Expo. Health reports `newsApiConfigured` and `newsDataConfigured` separately. The feed displays headlines from whichever configured providers respond successfully; a temporary failure from one source does not prevent using the other.
 
-The backend caches each headline category for two minutes to reduce provider requests. The Developer plan is for development and testing only and cannot be used in production; check [NewsAPI pricing and plan terms](https://newsapi.org/pricing) before distributing the app or using it beyond development. For Docker Compose, Compose reads `NEWSAPI_API_KEY` from the host environment or the root `.env`; for Kubernetes, add it as a `NEWSAPI_API_KEY` key in the existing `vini-api-secrets` Secret. Never put the key directly in a ConfigMap or manifest.
+The feed requests up to 10 headlines per configured provider per page and loads more as you approach the end. When all providers run out of results, it cycles through loaded headlines while checking for new ones, no more than once every two minutes. Multiple sources increase variety, but no provider can guarantee an endless supply of new articles. Each category/page is cached for two minutes. Follow [NewsAPI's pricing and plan terms](https://newsapi.org/pricing) and [NewsData.io's plans and usage](https://newsdata.io/pricing) before distributing the app or using it beyond development. For Docker Compose, Compose reads both keys from the host environment or root `.env`; for Kubernetes, add `NEWSAPI_API_KEY` and `NEWSDATA_API_KEY` to the existing `vini-api-secrets` Secret. Never put keys directly in a ConfigMap or manifest.
 
 ## Build for devices
 

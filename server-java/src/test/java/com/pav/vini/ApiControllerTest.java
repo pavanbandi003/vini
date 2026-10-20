@@ -11,7 +11,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(properties = {"OPENAI_API_KEY=", "OPENAI_MODEL="})
+@SpringBootTest(properties = {"OPENAI_API_KEY=", "OPENAI_MODEL=", "NEWSAPI_API_KEY=", "NEWSDATA_API_KEY="})
 @AutoConfigureMockMvc
 class ApiControllerTest {
     @Autowired
@@ -24,6 +24,8 @@ class ApiControllerTest {
                 .andExpect(jsonPath("$.ok").value(true))
                 .andExpect(jsonPath("$.aiConfigured").value(false))
                 .andExpect(jsonPath("$.newsConfigured").value(false))
+                .andExpect(jsonPath("$.newsApiConfigured").value(false))
+                .andExpect(jsonPath("$.newsDataConfigured").value(false))
                 .andExpect(jsonPath("$.mode").value("sample-stories"));
     }
 
@@ -32,7 +34,7 @@ class ApiControllerTest {
         mockMvc.perform(get("/news"))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.error").value(
-                        "Configure NEWSAPI_API_KEY on the server to enable live headlines."
+                        "Configure NEWSAPI_API_KEY or NEWSDATA_API_KEY on the server to enable live headlines."
                 ));
     }
 
@@ -40,6 +42,13 @@ class ApiControllerTest {
     void newsRejectsUnsupportedCategories() throws Exception {
         mockMvc.perform(get("/news").param("category", "local"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void newsRejectsNonPositivePage() throws Exception {
+        mockMvc.perform(get("/news").param("page", "0"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("Page must be a positive integer."));
     }
 
     @Test
